@@ -695,6 +695,10 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS queue_mode TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS paused_at TIMESTAMPTZ;
 -- 累计暂停秒数（v0.9.90）：分钟预算 = 首次运行至今 - 累计暂停 - 当前暂停。
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS paused_total_seconds BIGINT NOT NULL DEFAULT 0;
+-- 峰谷价调度：系统级暂停标记，独立于用户 paused。peak_hold=true 时引擎不跑，
+-- 但用户 Resume 只清 paused 不清 peak_hold（还在高峰期就继续等）。
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS peak_hold BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS peak_hold_at TIMESTAMPTZ;
 -- 可选的任务名称;补旧库。空串=未命名,前端展示时回退到描述。
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS name TEXT NOT NULL DEFAULT '';
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS category_id BIGINT REFERENCES task_categories(id) ON DELETE SET NULL;

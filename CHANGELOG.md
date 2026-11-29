@@ -2,6 +2,16 @@
 
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [Unreleased]
+### 新增：峰谷价调度与断网断电自动恢复（#99）
+
+- **峰谷调度**：`peak_valley_enabled` / `peak_start` / `peak_end` / `peak_timezone`（默认关闭）。
+  高峰期自动暂停所有运行中任务（`tasks.peak_hold=true`），低谷期自动恢复；
+  新建任务在高峰期自动标记 peak_hold 等待低谷。与用户暂停独立，互不干扰。
+- **重启自动恢复**：`auto_resume_on_restart`（默认 true）；服务重启后自动恢复
+  之前处于 running 状态的任务（残留 running 意图已由现有逻辑重置为 open）。
+- 新增 `tasks.peak_hold/peak_hold_at` 列；`server/task_scheduler.go` 调度 goroutine。
+
 ## [0.4.123] - 2026-11-26
 ### 能力：资源自适应（opt-in，内部版 v0.9.73 下放）
 

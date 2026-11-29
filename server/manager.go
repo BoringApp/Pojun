@@ -164,6 +164,7 @@ type taskLifecycleState struct {
 	PinnedAt      int64
 	Status        string
 	Paused        bool
+	PeakHold      bool
 	Queued        bool
 	QueuedAt      int64
 	QueueMode     string
@@ -1680,6 +1681,27 @@ func (m *Manager) SetTaskPaused(id string, paused bool) error {
 	if t := m.tasks[id]; t != nil {
 		t.updateLifecycle(func(state *taskLifecycleState) {
 			state.Paused = paused
+		})
+	}
+	m.mu.Unlock()
+	return nil
+}
+
+// SetTaskPeakHold persists the system-level peak-valley hold and syncs the
+// in-memory lifecycle. Unlike SetTaskPaused, this does NOT trigger Engine
+// Pause/Resume — the caller (task_scheduler.go) handles the runtime toggle.
+func (m *Manager) SetTaskPeakHold(id string, hold bool) error {
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return err
+	}
+	if err := m.pg.SetPeakHold(n, hold); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	if t := m.tasks[id]; t != nil {
+		t.updateLifecycle(func(state *taskLifecycleState) {
+			state.PeakHold = hold
 		})
 	}
 	m.mu.Unlock()
