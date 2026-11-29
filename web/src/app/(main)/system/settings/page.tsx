@@ -19,6 +19,7 @@ import type { Settings } from "@/lib/types";
 
 import { UpdateCard } from "./_components/update-card";
 import { TLSCard } from "./_components/tls-card";
+import { PeakValleyCard } from "./_components/peak-valley-card";
 import { ResourceCard } from "./_components/resource-card";
 
 export default function SystemSettingsPage() {
@@ -572,6 +573,9 @@ export default function SystemSettingsPage() {
         </div>
         <div className="order-12 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">网络与流量</div>
         <div className="order-20 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">执行与并发</div>
+        <div className="order-21 lg:col-span-1 [&_[data-slot=card]]:h-full">
+          <PeakValleyCard />
+        </div>
         <div className="order-30 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">模型与上下文</div>
         <div className="order-40 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">功能与偏好</div>
         <div className="order-50 text-xs font-semibold uppercase tracking-wider text-muted-foreground lg:col-span-2">系统维护</div>

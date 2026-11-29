@@ -1238,6 +1238,11 @@ export interface Settings {
   traffic_evidence_max_gb?: number; // 证据模式流量容量上限（GB，0=不限）
   storage_llm_keep_days?: number; // LLM 审计保留天数；0=关闭
   storage_llm_max_rows?: number; // LLM 审计行数上限；0=不限
+  peak_valley_enabled?: boolean; // 峰谷价调度（默认关）；高峰期自动暂停任务
+  peak_start?: string; // 高峰开始时间 HH:MM（默认 22:00）
+  peak_end?: string; // 高峰结束时间 HH:MM（默认 06:00）
+  peak_timezone?: string; // IANA 时区（空=系统时区）
+  auto_resume_on_restart?: boolean; // 重启后自动恢复运行中任务（默认 true）
   agent_traffic_binding: boolean; // Agent 自动绑定流量证据，默认关闭；不影响人工绑定
   llm_record: boolean; // LLM 录制开关（默认关）；关闭时不记录任何 LLM 调用
   llm_record_body_mode?: "off" | "errors" | "full"; // 正文落库策略；默认 errors
