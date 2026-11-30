@@ -371,6 +371,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.startCleanupWorker(s.ctx)
 		s.startTrafficRetentionWorker()
 		s.startVisionProbeBackfill() // 视觉探测缓存：启动 20s 后为存量配置补测一次
+		go s.llmQuotaLoop()          // LLM 额度卡片：按到期配置定时查询（只读展示）
 		// Verify every enabled MCP at startup (connection + tools/list), recording
 		// last_ok/last_error/latency for the UI. Async so it never blocks startup.
 		go s.checkMCPHealthOnStartup()
@@ -1274,6 +1275,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/llm/pool", s.pgLLMPoolStatus)
 	mux.HandleFunc("POST /api/llm/pool/reset", s.pgLLMPoolReset)
 	mux.HandleFunc("POST /api/llm/models", s.pgListModels)
+	// LLM 额度卡片（v0.11 移植）：只读展示供应商套餐/余额；查询失败只影响卡片文案。
+	mux.HandleFunc("GET /api/llm/quotas", s.listLLMQuotas)
+	mux.HandleFunc("POST /api/llm/quotas/refresh", s.refreshAllLLMQuotas)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/quota", s.saveLLMQuota)
+	mux.HandleFunc("POST /api/llm/profiles/{id}/quota/refresh", s.refreshLLMQuotaHandler)
 	// 厂商知识层（v0.4.91 配置重构，只读增量）：预设清单 / 模型元数据推断 / 连通分诊
 	mux.HandleFunc("GET /api/llm/presets", s.llmPresets)
 	mux.HandleFunc("GET /api/llm/model-meta", s.llmModelMeta)
@@ -1890,6 +1896,19 @@ func truncateReply(s string) string {
 	return string(r[:max]) + "…"
 }
 
+// maxTaskTextLen 限制任务描述/目标的长度。两者都会进入 planner/worker 的提示前缀，
+// 任务列表接口也原样返回；没有上限时 1 MiB 的描述能直接入库（本地靶场实测
+// POST /api/tasks 返回 201，随后每一轮都按这个长度烧 token）。
+const maxTaskTextLen = 64 << 10
+
+// validateTaskText 校验描述/目标长度，字段名用于错误文案。
+func validateTaskText(field, v string) error {
+	if len(v) > maxTaskTextLen {
+		return fmt.Errorf("%s 过长（最多 %d 字节）", field, maxTaskTextLen)
+	}
+	return nil
+}
+
 type createTaskReq struct {
 	Name                 string   `json:"name,omitempty"` // 可选任务名称;省略/空=未命名
 	CategoryID           *int64   `json:"category_id,omitempty"`
@@ -1914,6 +1933,14 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	var req createTaskReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
+		return
+	}
+	if err := validateTaskText("description", req.Description); err != nil {
+		writeErr(w, 400, err.Error())
+		return
+	}
+	if err := validateTaskText("goal", req.Goal); err != nil {
+		writeErr(w, 400, err.Error())
 		return
 	}
 	if strings.TrimSpace(req.Description) == "" {
@@ -2202,6 +2229,24 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
+	// 详情接口原来不填聚合字段（漏洞数/token/意图数/最近活动），与列表页对不上：
+	// 列表里有 N 个漏洞，点进去详情全是 0。列表怎么算，这里就怎么算。
+	if m, ok, err := s.m.PG().TaskListMetrics(t.ExpID); err == nil && ok {
+		dto.Tokens = tokenTotalDTO(m.Tokens)
+		dto.LastActivity = m.LastActivity
+		if live := s.engine.LastActivity(t.ID); live > dto.LastActivity {
+			dto.LastActivity = live
+		}
+		dto.GoalsTotal = m.Goals.Total
+		dto.GoalsMet = m.Goals.Met
+		dto.InFlight = m.RunningIntents
+		dto.Findings = FindingSeverityDTO{
+			Critical: m.Findings.Critical,
+			High:     m.Findings.High,
+			Medium:   m.Findings.Medium,
+			Low:      m.Findings.Low,
+		}
+	}
 	writeJSON(w, 200, dto)
 }
 
@@ -4587,6 +4632,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.GlobalProxy != nil {
+		if s.proxyLoopsToRecorder(*req.GlobalProxy) {
+			writeErr(w, 400, "全局出口代理不能指向录制代理自身（会形成请求回环，表现为 502/录不到流量）")
+			return
+		}
 		// Validation failure (bad scheme/host) is a client error, not a 500.
 		if err := s.m.SetGlobalProxy(*req.GlobalProxy); err != nil {
 			writeErr(w, 400, err.Error())
