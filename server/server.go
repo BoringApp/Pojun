@@ -941,6 +941,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/tasks/{id}/intercept-rules/{rid}", s.taskInterceptDeleteRule)
 	mux.HandleFunc("POST /api/tasks/{id}/intercept-rules/{rid}/toggle", s.taskInterceptToggleRule)
 	mux.HandleFunc("POST /api/tasks/control/batch", s.controlTasksBatch)
+	mux.HandleFunc("POST /api/tasks/batch", s.createTasksBatch)
+	mux.HandleFunc("GET /api/sidebar-status", s.sidebarStatus)
+	mux.HandleFunc("GET /api/tasks/{id}/plan-review", s.planReviewGet)
+	mux.HandleFunc("POST /api/tasks/{id}/plan-review", s.planReviewCreate)
+
+	// WebShell 台账（S2）：手工登记/执行/探活/编辑/审计；全部走默认 JWT 鉴权。
+	mux.HandleFunc("GET /api/webshells", s.listWebshells)
+	mux.HandleFunc("POST /api/webshells", s.createWebshell)
+	mux.HandleFunc("POST /api/webshells/probe-all", s.probeAllWebshells)
+	mux.HandleFunc("PUT /api/webshells/{id}", s.updateWebshell)
+	mux.HandleFunc("DELETE /api/webshells/{id}", s.deleteWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/exec", s.execWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/probe", s.probeWebshell)
+	mux.HandleFunc("POST /api/webshells/{id}/register-asset", s.registerWebshellAsset)
+	mux.HandleFunc("GET /api/webshells/{id}/audit", s.webshellAudit)
 	mux.HandleFunc("GET /api/task-archives", s.listTaskArchives)
 	mux.HandleFunc("GET /api/task-archives/{id}", s.getTaskArchive)
 	mux.HandleFunc("POST /api/tasks/{id}/archive", s.queueTaskArchive)
@@ -1452,6 +1467,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 		dto.GoalsTotal = metric.Goals.Total
 		dto.GoalsMet = metric.Goals.Met
 		dto.InFlight = metric.RunningIntents
+		dto.OpenIntents = metric.OpenIntents
 		dto.Findings = FindingSeverityDTO{
 			Critical: metric.Findings.Critical,
 			High:     metric.Findings.High,
@@ -2230,7 +2246,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	applyTaskArchiveBlocker(&dto, archiveBlockers)
 	// 详情接口原来不填聚合字段（漏洞数/token/意图数/最近活动），与列表页对不上：
-	// 列表里有 N 个漏洞，点进去详情全是 0。列表怎么算，这里就怎么算。
+	// 列表里有 N 个漏洞，点进去详情全是 0。列表怎么算，这里就怎么算（同源同口径）。
 	if m, ok, err := s.m.PG().TaskListMetrics(t.ExpID); err == nil && ok {
 		dto.Tokens = tokenTotalDTO(m.Tokens)
 		dto.LastActivity = m.LastActivity
@@ -2240,6 +2256,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 		dto.GoalsTotal = m.Goals.Total
 		dto.GoalsMet = m.Goals.Met
 		dto.InFlight = m.RunningIntents
+		dto.OpenIntents = m.OpenIntents
 		dto.Findings = FindingSeverityDTO{
 			Critical: m.Findings.Critical,
 			High:     m.Findings.High,

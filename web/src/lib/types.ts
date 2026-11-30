@@ -24,6 +24,7 @@ export interface Task {
   queued?: boolean;
   active?: boolean;
   in_flight?: number;
+  open_intents?: number; // 排队中的意图数（state=open）
   findings?: { critical: number; high: number; medium: number; low: number }; // 已登记漏洞数(按严重度分档)
   last_activity?: string;
   stalled?: boolean;
@@ -774,7 +775,8 @@ export type ActivityKind =
   | "usage" // live cumulative token usage (per model turn); not rendered
   | "llm_switch" // automatic/manual task-level LLM switch
   | "llm_failover" // task-level provider switch / chain exhaustion audit event
-  | "intercept_request"; // user-approval request from the intercept layer
+  | "intercept_request" // user-approval request from the intercept layer
+  | "plan_change"; // plan-review control action (priority/pause/resume) on the task timeline
 
 // ChatAttachment 是一次上传的文件:path 相对该会话/任务工作目录(即 agent 的 CWD)。
 export interface ChatAttachment {
@@ -926,6 +928,34 @@ export interface Conversation {
   pinned_at?: string | null;
   created_at: string;
   updated_at: string;
+  task_id?: number; // 非 nil = 任务绑定会话（规划纠偏等）
+  origin?: string; // 发起来源（plan_review / expert_manual / …）
+}
+
+// 规划纠偏（S2）：任务绑定的规划会话 + 当前计划快照。
+export interface PlanReviewIntent {
+  id: number;
+  summary: string;
+  state: string;
+  priority: number;
+  origin?: string;
+}
+export interface PlanReviewGoal {
+  id: number;
+  text: string;
+  state: string;
+  priority: number;
+}
+export interface PlanReviewSnapshot {
+  task_id: number;
+  goal?: string;
+  goals: PlanReviewGoal[];
+  intents: PlanReviewIntent[];
+}
+export interface PlanReviewState {
+  conversation: Conversation | null;
+  snapshot: PlanReviewSnapshot;
+  busy?: boolean;
 }
 
 // ---- Backend logs (/logs page) ----
@@ -3157,4 +3187,37 @@ export interface LLMQuotaTemplateMeta {
 export interface LLMQuotasResponse {
   quotas: LLMQuotaView[];
   templates: LLMQuotaTemplateMeta[];
+}
+
+
+// ---- WebShell 台账（S2）----
+export interface WebShellRow {
+  id: number;
+  task_id: number;
+  asset_id?: number;
+  name: string;
+  url: string;
+  method: string;
+  encoding: string;
+  kind?: string;
+  host?: string;
+  os?: string;
+  privilege?: string;
+  path?: string;
+  note?: string;
+  finding_id?: number;
+  source?: string;
+  authorized: boolean;
+  created_at?: string;
+  updated_at?: string;
+  last_used_at?: string;
+  last_checked_at?: string;
+  last_error?: string;
+  last_status?: number;
+}
+export interface WebShellStats {
+  alive: number;
+  dead: number;
+  unchecked: number;
+  by_task: Record<string, number>;
 }
