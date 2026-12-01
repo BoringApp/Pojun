@@ -3,8 +3,8 @@
 本项目的重要变更记录在此文件中，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
 ## [Unreleased]
-## [Unreleased]
 
+## [0.4.125] - 2026-12-01
 ### 新增：升级链路弱网韧性（#104 第一条）
 
 - **断点续传**：一键更新的 zip 下载改用 Range 续传——`.part` 失败保留
