@@ -4,6 +4,22 @@
 
 ## [Unreleased]
 
+### OPSEC P0：工具特征统一与载荷卫生（痕迹治理第一批）
+
+- **工具 UA 统一（CRS 913 对抗）**：sqlmap/ffuf/gobuster/nuclei 等工具默认 UA 全部进
+  OWASP CRS `scanners-user-agents.data`，PL1 基线即拦。worker 硬尾巴新增「工具特征统一」段——
+  shell-out 工具一律显式带平台统一 UA（与 http_request/session_login 默认同源，内嵌进命令模板），
+  sqlmap `--threads=1 --delay=1` 单线程慢扫、gobuster `--randomized` 字典乱序、dalfox/nmap
+  UA 口径；「明确不做」三条红线随尾巴声明（每请求随机 UA/tamper 链/-D 诱饵）。
+  新增守门测试：模板不含裸 sqlmap/ffuf 调用、UA 与平台默认同源、913 家族口径齐全。
+- **载荷层卫生**：poc_scaffold SSRF 骨架改为引导平台回连监听器并明令禁止
+  webhook.site/interact.sh/oast.* 公共回连域（公开指纹、证据不可控）；默认脚本文件名
+  从「类名-时间戳」改为「类名-6 位随机段」（跨任务时间戳模式可被外部关联）；
+  骨架头部新增「输出卫生」纪律（报错本地路径替换 <sandbox>、中性函数命名），
+  工具回执同步提醒。
+- 范围说明：身份 Profile 与 TLS 指纹伪装（P0-1/P0-2）、浏览器 MCP 反自动化、
+  ReviewInput scripts 家目录路径 ASK 规则属下一批（见 docs/OPSEC痕迹治理调研-2026-11-19.md）。
+
 ## [0.4.125] - 2026-12-01
 ### 新增：升级链路弱网韧性（#104 第一条）
 

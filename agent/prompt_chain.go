@@ -169,6 +169,7 @@ func StaticTailSegments(agentKey string, o TailOptions) []PromptSegment {
 			egress,
 			code("artifact_spec", "中间产物输出规约", workerArtifactSpec(runDir)),
 			code("scanner_first", "扫描器优先", scannerFirstGuidance),
+			code("tool_opsec", "工具特征统一", toolOpsecGuidance),
 			code("skill_routing", "技能路由", skillRoutingGuidance),
 			code("exec_face_worker", "执行面", execFaceWorkerGuidance),
 			code("engagement_framing", "交战框定", engagementFraming),

@@ -9,21 +9,23 @@ package agent
 // 与「漏洞类覆盖清单」写成不可编辑的硬尾巴。
 
 // scannerFirstGuidance 是 worker 的「先扫后验」硬尾巴（永远生效）。
-const scannerFirstGuidance = `
+// 用 var 而不是 const：工具 UA 纪律要求模板里带上平台统一 UA（DefaultTargetUserAgent），
+// 与 http_request/session_login 默认值同源，防止「UA 与其他通道矛盾」的次生指纹。
+var scannerFirstGuidance = `
 【扫描器优先（本机已装；只 curl 首页/读 JS 就下结论 = 不合格）】
 - **目录/路径发现**：对**已确认存活、非纯静态托管**的 HTTP 服务（主站/后台/网关，先挑 3–5 个高价值目标，
   不要对全部子域无脑铺开）跑一次目录爆破，再手工看结果：
-  ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-medium-directories.txt -t 10 -rate 30 -timeout 10 -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
-  （或 ` + "`gobuster dir -u <base> -w 同字典 -t 10 --delay 200ms`" + `）。重点是 401/403 与非常规 200——后台/接口常在这里。
+  ` + "`ffuf -u <base>/FUZZ -w /opt/SecLists/Discovery/Web-Content/raft-medium-directories.txt -t 10 -rate 30 -timeout 10 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -mc 200,204,301,302,401,403 -o ffuf.json -of json`" + `
+  （或 ` + "`gobuster dir -u <base> -w 同字典 -t 10 --delay 200ms --randomized -a \"" + DefaultTargetUserAgent + "\"`" + `——` + "`--randomized`" + ` 打乱字典顺序，防固定序列行为指纹）。重点是 401/403 与非常规 200——后台/接口常在这里。
 - **组件/已知 CVE**：先 ` + "`search_vulns`" + ` 拿到组件对应 CVE，再
-  ` + "`nuclei -u <url> -severity critical,high -rate-limit 30 -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
+  ` + "`nuclei -u <url> -severity critical,high -rate-limit 30 -H \"User-Agent: " + DefaultTargetUserAgent + "\" -jsonl -o out.jsonl ${EGRESS_PROXY:+-proxy \"$EGRESS_PROXY\"}`" + `
   （或直接用 scan_with_nuclei 组命令，它会按平台出口自动带 -proxy，不要重复加）。
   平台配了出口代理（Bash 里 $EGRESS_PROXY 非空）时，手工敲的 nuclei 必须补 ` + "`-proxy \"$EGRESS_PROXY\"`" + `；
   示例里的 ` + "`${EGRESS_PROXY:+...}`" + ` 在未配置时整段省略，不会留下空 -proxy。
   空输出 = 无命中，不是失败；有命中必须复验后 report_finding。
 - **带参数的端点**：只有 GET/POST 参数、JSON 字段、cookie 这类输入点才谈注入。先用
-  ` + "`sqlmap -u \"<url>\" --batch --level=2 --risk=1 --timeout 10 --flush-session [--data=... --cookie=...]`" + `
-  做只读探测（level 2 / risk 1 不碰写操作），确认可注入后再取最小证明。
+  ` + "`sqlmap -u \"<url>\" --batch --level=2 --risk=1 --timeout 10 --threads=1 --delay=1 --user-agent=\"" + DefaultTargetUserAgent + "\" --flush-session [--data=... --cookie=...]`" + `
+  做只读探测（level 2 / risk 1 不碰写操作；--threads=1 --delay=1 单线程慢扫，防恒定高并发行为指纹），确认可注入后再取最小证明。
 - **登录/后台**：先用 ≤5 组默认口令（admin/admin、admin/123456、administrator/admin 等）做最小尝试，
   失败即停；禁止对生产系统跑大字典爆破。
 - **每条扫描纪律**：限速（-rate 30 / -rate-limit 30 / --delay）、超时、输出落盘（out.json*）再 grep 摘要；
@@ -33,6 +35,30 @@ const scannerFirstGuidance = `
   insert_assets（type=endpoint，带来源与状态码），不要只写在 fact 文字里——资产图里没有的
   endpoint，planner 就派不出针对它的漏洞类意图。
 - **别把扫描器当万能**：扫描器只负责把面铺开，确认与利用仍要按意图做对抗式自检。
+`
+
+// toolOpsecGuidance 是 worker 的「工具特征统一」硬尾巴（OPSEC P0-3，代码注入）：
+// sqlmap/ffuf/gobuster/nuclei 等工具默认 UA 全部进 OWASP CRS 913 规则库
+// （scanners-user-agents.data），PL1 基线即拦——shell-out 跑扫描器必须显式带
+// 平台统一 UA；同时恒定高并发与固定字典顺序是行为层主指纹，一并收敛。
+// 明确不做（与授权纪律一致）：每请求随机 UA（制造矛盾指纹）、tamper 链（WAF
+// 绕过用，现场按需）、nmap -D 诱饵（归因无辜主机）。
+var toolOpsecGuidance = `
+【工具特征统一（硬约束：优先级高于技能内模板）】
+- **shell-out 工具一律显式带平台统一 UA**，与 http_request/session_login 默认 UA 同值：
+  ` + "`" + DefaultTargetUserAgent + "`" + `
+  sqlmap ` + "`--user-agent=\"<UA>\"`" + `；ffuf ` + "`-H \"User-Agent: <UA>\"`" + `；gobuster ` + "`-a \"<UA>\"`" + `；
+  nuclei ` + "`-H \"User-Agent: <UA>\"`" + `；dalfox ` + "`--user-agent \"<UA>\"`" + `；
+  nmap 脚本探 HTTP ` + "`--script-args http.useragent=\"<UA>\"`" + `。
+  禁止裸调（不带 UA 的 sqlmap/ffuf/gobuster 默认 UA 直接命中 WAF 扫描器规则库）。
+- **时序与并发收敛**：sqlmap ` + "`--threads=1 --delay=1`" + `；ffuf ` + "`-t 5 -rate 30`" + `；
+  feroxbuster ` + "`-rate-limit 30 -smart-wordlist`" + `；gobuster ` + "`--delay 200ms --randomized`" + `；
+  目录字典按技术栈裁剪（PHP 站别拉 asp 字典），不要全字典顺序跑完。
+- **任务内一致性优先**：同一任务内所有通道（http_request/session_login/扫描器/PoC 脚本）用同一个 UA、
+  同一版浏览器标识——不要每个请求随机 UA，矛盾指纹比工具指纹更醒目。
+- **明确不做**：每请求随机 UA（制造矛盾指纹）、sqlmap tamper 链（WAF 绕过用，非去特征，现场按需）、
+  nmap -D 诱饵（归因到无辜主机，违反授权边界）。
+- 技能 references 里的命令示例与本尾巴冲突时，以本尾巴为准（UA/限速/乱序三件必带）。
 `
 
 // skillRoutingGuidance 是 worker 的技能路由尾巴（代码注入）。
