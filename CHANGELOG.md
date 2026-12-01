@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.4.126] - 2026-12-01
+
 ### OPSEC P0：工具特征统一与载荷卫生（痕迹治理第一批）
 
 - **工具 UA 统一（CRS 913 对抗）**：sqlmap/ffuf/gobuster/nuclei 等工具默认 UA 全部进
