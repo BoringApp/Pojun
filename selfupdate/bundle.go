@@ -26,8 +26,14 @@ import (
 // FetchVerifiedZip 下载 rel 对应当前平台/架构的发布包，按 SHA256SUMS 校验后返回
 // 本地路径。调用方负责删除返回的文件。
 //
+// mirrors 是镜像前缀候选（可空）：zip 资产走「健康镜像优先 + 官方兜底」的候选
+// 轮换并支持断点续传；SHA256SUMS 恒走官方源（完整性锚点不经过镜像，镜像给的
+// zip 必须能通过官方摘要，否则拒绝落盘）。
+//
 // 文件落在 dir 下而不是 /tmp：/tmp 常常是独立挂载点，跨设备 rename 会失败。
-func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, dir string, prog Progress) (string, error) {
+// 下载中断时 .part 保留，下次升级从断点继续；只有 SHA256 不匹配（内容损坏）
+// 才删除，因为续传无法修复已损坏的字节。
+func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, mirrors []string, dir string, prog Progress) (string, error) {
 	if rel == nil {
 		return "", fmt.Errorf("缺少 Release 信息")
 	}
@@ -51,10 +57,13 @@ func FetchVerifiedZip(ctx context.Context, c *http.Client, rel *Release, dir str
 	}
 
 	zipPath := filepath.Join(dir, name+".part")
+	urls := assetURLCandidates(ctx, c, mirrors, asset)
 	prog(PhaseDownload, 0, fmt.Sprintf("下载 %s（%s）…", name, humanSize(asset.Size)))
-	got, err := download(ctx, c, asset, zipPath, prog)
+	got, err := download(ctx, c, urls, asset, zipPath, prog)
 	if err != nil {
-		_ = os.Remove(zipPath)
+		// 断点续传：网络类失败（含长度不符）一律保留 .part，下一次升级从
+		// 已收字节继续；只有下方 SHA256 校验不过（内容损坏，续传无意义）
+		// 才删除。
 		return "", err
 	}
 

@@ -554,12 +554,16 @@ func contains(ss []string, v string) bool {
 // (they only need the AssetStore); the exploration-graph tools refuse with a
 // clear message via ToolSet.needExploration. Binding one of them to a task-less
 // agent in the tools table is therefore a useless tool, not a crash.
-func buildDomainReg(as *db.AssetStore) map[string]actool.CoreTool {
+func buildDomainReg(s *Server, as *db.AssetStore) map[string]actool.CoreTool {
 	if as == nil {
 		return nil
 	}
 	serverTS := agent.NewToolSet(nil, "")
 	serverTS.SetAssetStore(as, as.Companies())
+	// 宿主环境修复三件（issue #104）：安装链路的回调只有 server 能给
+	// （hostd socket + 安装源设置）；seed 壳/任务级 ToolSet 没有回调时
+	// 工具自身会给「未启用」的可操作错误。
+	serverTS.SetHostEnv(s.hostEnvCallbacks())
 	reg := make(map[string]actool.CoreTool)
 	for _, t := range serverTS.AllDomainTools() {
 		reg[t.Name()] = t

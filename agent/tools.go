@@ -118,6 +118,9 @@ type ToolSet struct {
 	// taskCredResolver resolves task-level named credentials (#24) without
 	// exposing secrets to the model. nil = feature unavailable (tests/legacy).
 	taskCredResolver TaskCredentialResolver
+	// hostEnv 是「AI 环境修复」的宿主操作回调（issue #104：hostfix agent 专用）。
+	// nil = 当前进程未装配（工具给可操作错误）；构造期不解引用，seed 壳安全。
+	hostEnv *HostEnvCallbacks
 	worker           string
 	taskID           int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the

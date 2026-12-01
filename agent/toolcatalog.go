@@ -46,6 +46,9 @@ func builtinToolsByAgent() map[string][]actool.CoreTool {
 		// pentest（独立渗透 agent）默认绑：查资产 / 插资产 / 报漏洞 / 查漏洞 / 查企业。
 		// 新库由此 seed 写入；老库由 seedPentestDefaultBindings 迁移。
 		"pentest": {ts.listAssets(), ts.insertAssets(), ts.addFinding(), ts.listFindings(), ts.listCompanies(), ts.evidenceCheck(), ts.validateFinding(), ts.miniappAudit()},
+		// hostfix（AI 环境修复，issue #104）默认绑宿主环境三件；hostenv 页一键
+		// 显式触发。任务/主对话 agent 的 seed 里没有它们——范围收敛代替审批门。
+		"hostfix": ts.HostEnvTools(),
 	}
 }
 
@@ -73,7 +76,7 @@ var unseededTools = map[string]bool{
 // 多个 agent 都有）合成一条，Agents 取并集；defaultUnbound 里的工具则强制绑定为空。
 func BuiltinToolSeeds() []ToolSeed {
 	byAgent := builtinToolsByAgent()
-	order := []string{"mainagent", "goals", "planner", "worker", "auto", "pentest"}
+	order := []string{"mainagent", "goals", "planner", "worker", "auto", "pentest", "hostfix"}
 
 	type acc struct {
 		tool   actool.CoreTool

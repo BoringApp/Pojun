@@ -3,8 +3,6 @@ package selfupdate
 import (
 	"archive/zip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -43,8 +41,10 @@ type Progress func(ph Phase, pct int, msg string)
 // 只覆盖 zip，走 zip 不需要改 CI，也能兼容已经发布出去的历史版本；zip 里还带着
 // skills/，为将来同步内置 skill 留了口子。代价只是多下载 skills 那几百 KB。
 //
-// 函数返回即代表暂存完成，调用方随后优雅关闭并以 ExitRestart 退出。
-func Stage(ctx context.Context, c *http.Client, rel *Release, currentVersion string, prog Progress) error {
+// mirrors 是镜像前缀候选（可为空=纯官方）；zip 走健康镜像优先的候选轮换，
+// SHA256SUMS 恒走官方。函数返回即代表暂存完成，调用方随后优雅关闭并以
+// ExitRestart 退出。
+func Stage(ctx context.Context, c *http.Client, rel *Release, mirrors []string, currentVersion string, prog Progress) error {
 	if prog == nil {
 		prog = func(Phase, int, string) {}
 	}
@@ -62,7 +62,7 @@ func Stage(ctx context.Context, c *http.Client, rel *Release, currentVersion str
 	// 下载与校验走共享实现（bundle.go）：伴随二进制 pojun-hostd 的自我换装用的是
 	// 同一份逻辑，避免两边各写一份、迟早有一处漏校验。
 	// 临时文件落在程序目录，保证最后的 rename 是同文件系统内的原子操作。
-	zipPath, err := FetchVerifiedZip(ctx, c, rel, p.Dir, prog)
+	zipPath, err := FetchVerifiedZip(ctx, c, rel, mirrors, p.Dir, prog)
 	if err != nil {
 		return err
 	}
@@ -163,53 +163,15 @@ func isHexSHA256(s string) bool {
 	return true
 }
 
-// download 把资产写入 dst，同时计算 SHA256 并按 Content-Length 汇报进度。
-func download(ctx context.Context, c *http.Client, a Asset, dst string, prog Progress) (string, error) {
-	body, err := get(ctx, c, a.URL)
-	if err != nil {
-		return "", fmt.Errorf("下载 %s: %w", a.Name, err)
-	}
-	defer body.Close()
-
-	f, err := os.Create(dst)
-	if err != nil {
-		return "", fmt.Errorf("创建临时文件: %w", err)
-	}
-	defer f.Close()
-
-	h := sha256.New()
-	pw := &progressWriter{total: a.Size, prog: prog, name: a.Name, last: time.Now()}
-	if _, err := io.Copy(io.MultiWriter(f, h, pw), body); err != nil {
-		return "", fmt.Errorf("下载中断: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		return "", fmt.Errorf("落盘失败: %w", err)
-	}
-	if a.Size > 0 && pw.written != a.Size {
-		return "", fmt.Errorf("下载不完整：期望 %d 字节，实际 %d 字节", a.Size, pw.written)
-	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+// download 把资产写入 dst（断点续传 + 多候选轮换 + 退避重试），返回整文件
+// SHA256。urls[0] 是官方地址，其后是探测健康的镜像前缀（见 mirror.go）。
+func download(ctx context.Context, c *http.Client, urls []string, a Asset, dst string, prog Progress) (string, error) {
+	return downloadResilient(ctx, c, urls, dst, a.Size, prog, a.Name)
 }
 
-// get 发起一个受白名单约束的 GET，返回响应体。
+// get 发起一个受白名单约束的 GET（小文件：网络类失败退避重试 3 次），返回响应体。
 func get(ctx context.Context, c *http.Client, rawURL string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	if err := checkURL(req.URL); err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "pojun-selfupdate")
-	resp, err := c.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	return resp.Body, nil
+	return getWithRetry(ctx, c, rawURL)
 }
 
 // extractBinary 从发布包里取出 pojun 可执行文件。
@@ -271,29 +233,7 @@ func checkWritable(dir string) error {
 	return nil
 }
 
-// progressWriter 统计已写字节并限频汇报，避免每个 32KiB 分块都推一条 SSE。
-type progressWriter struct {
-	total   int64
-	written int64
-	name    string
-	prog    Progress
-	last    time.Time
-}
-
-func (w *progressWriter) Write(b []byte) (int, error) {
-	w.written += int64(len(b))
-	if time.Since(w.last) < 300*time.Millisecond {
-		return len(b), nil
-	}
-	w.last = time.Now()
-	pct := -1
-	if w.total > 0 {
-		pct = int(w.written * 100 / w.total)
-	}
-	w.prog(PhaseDownload, pct, fmt.Sprintf("下载中 %s / %s", humanSize(w.written), humanSize(w.total)))
-	return len(b), nil
-}
-
+// humanSize 把字节数转成人类可读形式（进度文案与错误信息共用）。
 func humanSize(n int64) string {
 	const unit = 1024
 	if n < unit {

@@ -10,6 +10,7 @@ import {
   PlugIcon,
   RefreshCwIcon,
   TerminalIcon,
+  WrenchIcon,
   XIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api";
 import type { HostenvStatus, HostTool, InstallJob, ProxyCheckResult } from "@/lib/types";
 
+import { HostFixSheet } from "./host-fix-sheet";
 import { InstallSources } from "./install-sources";
 
 const TERMINAL_STATES = new Set(["done", "failed", "cancelled"]);
@@ -84,6 +86,7 @@ export default function HostEnvPage() {
   const [jobsByTool, setJobsByTool] = React.useState<Record<string, InstallJob>>({});
   const [selectedJobTool, setSelectedJobTool] = React.useState<string | null>(null);
   const [batchBusy, setBatchBusy] = React.useState(false);
+  const [fixOpen, setFixOpen] = React.useState(false);
   const logRef = React.useRef<HTMLPreElement | null>(null);
 
   const refresh = React.useCallback(() => {
@@ -301,6 +304,13 @@ export default function HostEnvPage() {
               <Badge variant={inv.deploy_mode === "docker" ? "secondary" : "outline"}>
                 {inv.deploy_mode === "docker" ? "Docker 容器" : "宿主二进制"}
               </Badge>
+            )}
+            {/* AI 诊断修复（issue #104）：让 hostfix agent 读体检、自动装缺失项。
+                与「一键装齐」并列——一键装齐装全部，AI 修复按修复价值挑着装并解释失败。 */}
+            {inv && (
+              <Button size="sm" variant="outline" onClick={() => setFixOpen(true)}>
+                <WrenchIcon /> AI 诊断修复
+              </Button>
             )}
             {installerReady && missingInstallable.length > 0 && (
               <Button
@@ -630,6 +640,7 @@ export default function HostEnvPage() {
           </CardContent>
         </Card>
       )}
+      <HostFixSheet open={fixOpen} onOpenChange={setFixOpen} missingCount={missingInstallable.length} />
     </div>
   );
 }

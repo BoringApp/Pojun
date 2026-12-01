@@ -958,6 +958,14 @@ export interface PlanReviewState {
   busy?: boolean;
 }
 
+/** AI 环境修复（/api/hostenv/fix）：全局 hostfix 会话的幂等状态。 */
+export interface HostFixState {
+  conversation: Conversation | null;
+  busy?: boolean;
+  /** 仅 POST 返回：组装好的首条消息（前端发到会话消息链路）。 */
+  first_message?: string;
+}
+
 // ---- Backend logs (/logs page) ----
 export interface LogLine {
   seq: number;
@@ -1296,6 +1304,9 @@ export interface Settings {
   // 更新专用代理：只作用于查版本/下载整包/hostd 跟随升级。空=跟随
   // POJUN_UPDATE_PROXY → 装机代理 → 全局代理 → 直连。
   update_proxy?: string;
+  // 更新镜像前缀候选（逗号/换行分隔）。空=只用内置探测表；只加速 zip 下载，
+  // SHA256SUMS 恒走官方源。
+  update_mirrors?: string;
   // 只读：更新链路当前实际生效的代理与来源（update/env/install/global/direct）。
   update_proxy_effective?: string;
   update_proxy_source?: string;
@@ -2289,6 +2300,10 @@ export interface UpdateCheck {
   update_proxy_effective?: string;
   /** 生效值来源：update=专用设置 / env=POJUN_UPDATE_PROXY / install=装机 / global=全局 / direct=直连。 */
   update_proxy_source?: "update" | "env" | "install" | "global" | "direct" | string;
+  /** 更新镜像前缀候选（已保存原值，逗号/换行分隔；空=只用内置探测表）。 */
+  update_mirrors?: string;
+  /** 生效镜像清单（用户配置在前、内置候选补位，去重后最多 8 个）。 */
+  update_mirrors_effective?: string[];
   /** 上次更新结果（跨进程重启保留）：running/staged/failed。 */
   last_update?: UpdateLastRun;
 }

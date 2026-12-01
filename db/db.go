@@ -233,6 +233,10 @@ var builtinAgents = []builtinAgent{
 	// 规划纠偏（S2）：任务绑定会话，只读态势 + 调整优先级/暂停恢复/纠偏终止，
 	// 不创建意图（规划者是唯一意图写者）。对话页选择器按 key 过滤掉它。
 	{"planreview", "规划纠偏", "assistant", "任务级规划纠偏：读态势、调优先级、暂停/恢复待领意图、给运行中意图纠偏或终止，并把新方向作为提案交给规划者。", nil, false, nil},
+	// AI 环境修复（issue #104）：宿主环境页一键触发，读体检、批量安装缺失工具、
+	// 读进度并汇报失败原因。工具面只有 hostenv 三件（无 shell/文件/联网），
+	// 对话页选择器按 key 过滤掉它。
+	{"hostfix", "环境修复", "assistant", "宿主环境修复助手：读体检结果、批量安装缺失工具、确认安装结果并解释失败原因。", nil, false, nil},
 }
 
 // seedBuiltins inserts the fixed built-in agents and their variable catalog (idempotent).

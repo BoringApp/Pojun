@@ -159,6 +159,7 @@ import type {
   PayloadBuildResult,
   PayloadBuildRow,
   PayloadTemplate,
+  HostFixState,
   UpdateCheck,
   UpdateProxyTestResult,
   TLSACMEConfig,
@@ -1292,6 +1293,10 @@ export const api = {
   hostenvInstallBatch: (ids: string[]) => post<InstallBatchResult>(`/hostenv/install-batch`, { ids }),
   hostenvJob: (jobId: string) => get<InstallJob>(`/hostenv/jobs/${jobId}`),
   hostenvCancel: (jobId: string) => post<{ ok: boolean }>(`/hostenv/jobs/${jobId}/cancel`, {}),
+  // AI 环境修复（issue #104）：幂等打开全局 hostfix 会话；POST 会带回组装好的
+  // 首条消息（前端发到既有会话消息链路），GET 只查不建。
+  hostFixStart: () => post<HostFixState>(`/hostenv/fix`, {}),
+  hostFixState: () => get<HostFixState>(`/hostenv/fix`),
   // 代理自测：proxy 传空串 + use_current=true 则测当前生效的代理
   hostenvProxyCheck: (proxy?: string, useCurrent?: boolean) =>
     post<ProxyCheckResult>(`/hostenv/proxy-check`, {

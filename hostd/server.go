@@ -782,8 +782,9 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /self-upgrade", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Tag   string `json:"tag"`
-			Proxy string `json:"proxy"`
+			Tag     string   `json:"tag"`
+			Proxy   string   `json:"proxy"`
+			Mirrors []string `json:"mirrors"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 			writeJSON(w, 400, map[string]any{"error": "请求体不是合法 JSON"})
@@ -805,6 +806,10 @@ func (s *Server) Handler() http.Handler {
 			writeJSON(w, 400, map[string]any{"error": err.Error()})
 			return
 		}
+		// 镜像前缀只影响 zip 从哪下，不影响内容判定（SHA256SUMS 恒走官方源，
+		// 校验不过拒绝落盘），主程序递来的清单可以放心用；但仍要收口形态：
+		// 仅 https 前缀、去空、数量上限（sanitizeMirrors 在 selfupgrade.go）。
+		cleanMirrors := sanitizeMirrors(req.Mirrors)
 		if !s.upgrading.CompareAndSwap(false, true) {
 			writeJSON(w, 409, map[string]any{"error": "已有一个自我换装在进行中"})
 			return
@@ -812,7 +817,7 @@ func (s *Server) Handler() http.Handler {
 		writeJSON(w, 202, map[string]any{"ok": true, "target": req.Tag})
 		// 用进程级 ctx：请求一返回它就被取消，下载会当场中断（同一课踩过一次）。
 		go func() {
-			if err := s.UpgradeSelf(s.base, req.Tag, cleanProxy); err != nil {
+			if err := s.UpgradeSelf(s.base, req.Tag, cleanProxy, cleanMirrors); err != nil {
 				log.Printf("[hostd] 自我换装失败：%v", err)
 				s.upgrading.Store(false)
 				return

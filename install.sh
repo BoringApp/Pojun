@@ -35,6 +35,10 @@ PG_SUPER="${PG_SUPER:-postgres}"
 # 安装期出网代理（apt / curl / go 下载走它）。留空 = 直连。
 # 只作用于「装东西」，与运行期 Agent 的目标代理、LLM 代理互不相干。
 INSTALL_PROXY="${INSTALL_PROXY:-${HTTPS_PROXY:-}}"
+# GitHub 加速镜像前缀候选（逗号/分号分隔，形如 https://gh-proxy.com）。
+# 留空 = 只试内置候选与官方源。镜像只加速大体积 zip；SHA256SUMS 恒走官方源
+# （镜像内容必须通过官方校验和才会落盘，供应链锚点不弱化）。
+MIRROR="${POJUN_MIRROR:-}"
 # macOS 自带 bash 3.2（不支持 ${var,,} 小写展开），用 tr 做兼容
 IMAGE="ghcr.io/$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')"
 ASSUME_YES=0
@@ -774,8 +778,44 @@ resolve_version(){
 }
 
 # ── 下载并校验 Release 包（两种形态都要：二进制用程序，Docker 用 skills）──
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+# 固定临时目录（不再是 mktemp 随机目录）：断点续传要跨「重跑脚本」生效——
+# 17MB 包在弱网下经常一次装不完，重跑时从上次断点继续。启动时清理 7 天前的
+# 残留；装完在收尾处删除。
+TMP="/var/tmp/pojun-install-${PKG_ARCH}"
+mkdir -p "$TMP" 2>/dev/null || TMP="$(mktemp -d)"
+find /var/tmp -maxdepth 1 -name 'pojun-install-*' -mtime +7 -exec rm -rf {} \; 2>/dev/null || true
+
+# mirror_candidates 把 MIRROR（逗号/分号分隔）+ 内置候选整理成换行分隔清单。
+mirror_candidates(){
+  printf '%s' "$MIRROR" | tr ';,,' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d'
+  printf '%s\n' "https://gh-proxy.com" "https://ghproxy.net"
+}
+
+# fetch_asset 走「健康镜像优先 + 官方兜底」下载一个 Release 资产到 $TMP/<name>。
+# 只有 zip 走镜像；SHA256SUMS 恒走官方（供应链锚点）。
+fetch_asset(){
+  local name="$1"
+  local url="https://github.com/$REPO/releases/download/$VERSION/$name"
+  local candidates=""
+  local m
+  while IFS= read -r m; do
+    [ -n "$m" ] || continue
+    candidates="$candidates $m/$url"
+  done <<MIRRORS
+$(mirror_candidates)
+MIRRORS
+  candidates="$candidates $url" # 官方源兜底
+  local base try
+  for base in $candidates; do
+    if "${CURL[@]}" "$base" -C - -o "$TMP/$name" 2>/dev/null && [ -s "$TMP/$name" ]; then
+      [ "$base" = "$url" ] || info "镜像生效: ${base%%/https://github.com}"
+      return 0
+    fi
+    try="${base%%/https://github.com}"
+    info "下载源失败，换下一个: $try"
+  done
+  return 1
+}
 
 fetch_release(){
   resolve_version
@@ -785,15 +825,16 @@ fetch_release(){
   # 用原名落盘：SHA256SUMS 里写的就是这个名字，改名保存会让 sha256sum -c 找不到文件。
   #
   # -C - 是断点续传：17MB 的包经不稳的出口传输时断线是常态，续传比重下省时间
-  # （实测一次安装因 SSL 中断白等了 40 分钟）。
+  # （实测一次安装因 SSL 中断白等了 40 分钟）。固定 TMP 让续传跨重跑生效。
   #
   # 下载失败必须在这里 die：原来不判就往下走，最后报「解压失败（需要 unzip）」
   # ——把网络问题误导成包损坏，用户会去查错方向。
-  "${CURL[@]}" "https://github.com/$REPO/releases/download/$VERSION/$zip" -C - -o "$TMP/$zip" \
-    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理）"
+  fetch_asset "$zip" \
+    || die "下载 $zip 失败（网络不通？代理不稳？可用 --install-proxy 指定代理、POJUN_MIRROR 指定镜像；已下载的部分保留在 $TMP，重跑本脚本从断点继续）"
 
   # SHA256SUMS 是供应链校验的凭据：取不到就**没有校验**，此时继续装等于
   # 接受未经校验的二进制。原来只 warn 然后跳过校验——那是硬伤。
+  # 恒走官方源：镜像只加速大文件，校验清单不接受镜像路径。
   "${CURL[@]}" "https://github.com/$REPO/releases/download/$VERSION/SHA256SUMS" -o "$TMP/SHA256SUMS" \
     || die "取不到 SHA256SUMS，无法校验 $zip（拒绝安装未经校验的二进制；可重试或用 --install-proxy 换出口）"
   ( cd "$TMP" && grep " $zip\$" SHA256SUMS | sha256sum -c - ) || die "SHA256 校验失败"
@@ -1796,6 +1837,7 @@ for _n in $(seq 1 30); do
     else
       ( cd "$INSTALL_DIR" && docker compose ps )
     fi
+    rm -rf "$TMP" 2>/dev/null || true # 安装成功清掉临时下载；失败路径保留以支持断点重跑
     exit 0
   fi
   info "等待服务就绪 (${_n}/30)..."

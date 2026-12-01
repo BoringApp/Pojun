@@ -252,3 +252,54 @@ func TestUpdateCheckReturnsRuntimeAndProxy(t *testing.T) {
 		t.Fatalf("update_proxy_source missing: %s", rr.Body.String())
 	}
 }
+
+// TestSaveUpdateMirrorsAndEffectiveList（#104）验证镜像前缀清单的校验、保存与
+// 「用户配置在前、内置探测表补位」的合并口径。
+func TestSaveUpdateMirrorsAndEffectiveList(t *testing.T) {
+	s := &Server{m: &Manager{}}
+	if err := s.saveUpdateMirrors("ftp://x"); err == nil || !strings.Contains(err.Error(), "https://host") {
+		t.Fatalf("非 https 前缀应被拒绝: %v", err)
+	}
+
+	dsn, _, err := db.DSN()
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping", err)
+	}
+	defer d.Close()
+	s.m = &Manager{pg: d}
+	t.Cleanup(func() { _ = d.SetSetting(settingUpdateMirrors, "") })
+	_ = d.SetSetting(settingUpdateMirrors, "")
+
+	if err := s.saveUpdateMirrors(" https://my-mirror.example/ ,https://bad host"); err == nil {
+		t.Fatal("含空白的非法前缀应被拒绝")
+	}
+	if err := s.saveUpdateMirrors("https://my-mirror.example,\nhttps://backup.example/"); err != nil {
+		t.Fatalf("合法清单保存失败: %v", err)
+	}
+	got := s.updateMirrors()
+	if len(got) == 0 || got[0] != "https://my-mirror.example" {
+		t.Fatalf("用户配置应排最前: %v", got)
+	}
+	// 内置探测表补位且去重。
+	hasBuiltin := false
+	for _, m := range got {
+		if m == "https://gh-proxy.com" {
+			hasBuiltin = true
+		}
+	}
+	if !hasBuiltin {
+		t.Fatalf("内置候选应补位: %v", got)
+	}
+	// 清空后只剩内置候选。
+	if err := s.saveUpdateMirrors(""); err != nil {
+		t.Fatalf("清空失败: %v", err)
+	}
+	got = s.updateMirrors()
+	if len(got) == 0 || got[0] != "https://gh-proxy.com" {
+		t.Fatalf("清空后应只剩内置候选: %v", got)
+	}
+}

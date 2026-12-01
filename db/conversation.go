@@ -142,6 +142,56 @@ ORDER BY id DESC LIMIT 1`, taskID, agentKey, origin)
 	return &c, nil
 }
 
+// FindOriginConversation returns the most recent task-less conversation for
+// agentKey+origin, or nil when none exists. 全局通道（如 AI 环境修复）跨打开复用
+// 一条线程，同 planreview 的幂等语义。
+func (d *DB) FindOriginConversation(agentKey, origin string) (*Conversation, error) {
+	if agentKey == "" {
+		return nil, nil
+	}
+	row := d.QueryRow(`SELECT `+convCols+` FROM conversations
+WHERE task_id IS NULL AND agent_key=$1 AND origin=$2
+ORDER BY id DESC LIMIT 1`, agentKey, origin)
+	c, err := scanConv(row)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
+// CreateOriginConversation opens a task-less conversation tagged with an origin
+// (全局专用通道)。Mirrors CreateConversation's profile-lock protocol.
+func (d *DB) CreateOriginConversation(agentKey, title string, llmProfileID *int64, origin string) (*Conversation, error) {
+	tx, err := d.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	c, err := scanConv(tx.QueryRow(`
+INSERT INTO conversations(agent_key, title, llm_profile_id, task_id, origin) VALUES ($1,$2,NULL,NULL,$3)
+RETURNING `+convCols, agentKey, title, origin))
+	if err != nil {
+		return nil, err
+	}
+	if err := lockLLMProfileForReference(tx, llmProfileID); err != nil {
+		return nil, err
+	}
+	if llmProfileID != nil {
+		c, err = scanConv(tx.QueryRow(`UPDATE conversations SET llm_profile_id=$2
+WHERE id=$1 RETURNING `+convCols, c.ID, llmProfileID))
+		if err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &c, nil
+}
+
 // CreateTaskConversation opens a conversation bound to a task ("task expert"). It
 // mirrors CreateConversation's profile-lock protocol; taskID<=0 falls back to an
 // ordinary thread so callers can use one code path.

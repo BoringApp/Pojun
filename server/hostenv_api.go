@@ -481,7 +481,8 @@ func (s *Server) StartHostdReconcile() {
 			return
 		case <-time.After(45 * time.Second):
 		}
-		for attempt := 1; attempt <= 5; attempt++ {
+		// 弱网下助手自我换装可能经历多次断点续传，放宽到 10×30s（#104）。
+		for attempt := 1; attempt <= 10; attempt++ {
 			if s.reconcileHostdOnce() {
 				return
 			}
@@ -527,11 +528,14 @@ func (s *Server) reconcileHostdOnce() bool {
 	}
 	log.Printf("[hostd] 版本不一致（助手 %s / 主程序 %s），请求助手自我换装", got, want)
 
-	payload, _ := json.Marshal(map[string]string{
+	payload, _ := json.Marshal(map[string]any{
 		"tag": want,
 		// hostd 跟随升级下载的是同一个 GitHub Release：与主程序更新共用更新
 		// 链路代理（含 update_proxy/POJUN_UPDATE_PROXY），而不是装机代理。
 		"proxy": s.updateProxy(),
+		// 镜像前缀与主程序更新共用一份清单（hostd 侧只按 https 形态收口，
+		// 内容仍由官方 SHA256SUMS 兜底）。
+		"mirrors": s.updateMirrors(),
 	})
 	body, code, err := s.hostdCall(ctx, http.MethodPost, "/self-upgrade", payload)
 	if err != nil {

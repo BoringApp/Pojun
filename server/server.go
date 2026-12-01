@@ -353,7 +353,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 				log.Printf("[kb] search_text 回填中断（已完成 %d 条）：%v", n, err)
 			}
 		}()
-		domainReg := buildDomainReg(m.Assets())
+		domainReg := buildDomainReg(s, m.Assets())
 		wireTools(m.pg, domainReg) // 内置工具表：按 agent 过滤 + 覆盖描述/schema + 注入默认值
 		seedPrompts(m.pg)          // 内置 agent 默认提示词正文播种进 agent_prompts(仅空时)
 		s.seedOrchestrationTools() // P2 跨任务编排工具 seed 进 tools 表(可按 agent 绑定)
@@ -1189,6 +1189,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hostenv/jobs/{id}", s.hostenvJob)
 	mux.HandleFunc("POST /api/hostenv/jobs/{id}/cancel", s.hostenvCancel)
 	mux.HandleFunc("POST /api/hostenv/proxy-check", s.hostenvProxyCheck)
+	// AI 环境修复（issue #104）：全局 hostfix 会话的幂等入口；消息发送复用
+	// /api/conversations/{id}/messages 既有链路。
+	mux.HandleFunc("GET /api/hostenv/fix", s.hostFixGet)
+	mux.HandleFunc("POST /api/hostenv/fix", s.hostFixCreate)
 	mux.HandleFunc("GET /api/chat/mentions", s.searchChatMentions)
 	mux.HandleFunc("POST /api/chat", s.chat)
 	mux.HandleFunc("POST /api/chat/upload", s.chatUpload) // 方式1 文件上传:落到会话/任务工作目录 uploads/
@@ -4077,6 +4081,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		GlobalProxy      *string `json:"global_proxy"`       // 全局出口代理(http/https/socks5)；null=不改，""=清空(直连)
 		InstallProxy     *string `json:"install_proxy"`      // 装机代理：null=不改，""=清空设置。不触发 agent 重建
 		UpdateProxy      *string `json:"update_proxy"`       // 更新专用代理；null=不改，""=清除并继承环境变量/装机/全局代理
+		UpdateMirrors    *string `json:"update_mirrors"`     // 更新镜像前缀候选（逗号/换行分隔）；null=不改，""=清空只用内置探测表
 		PythonInterp     *string `json:"python_interpreter"` // 自定义脚本工具的 python 解释器路径
 		Workers          *int    `json:"workers"`            // 并发工作 agent 数(>0)；对之后启动的任务生效
 		// 冷节点压缩的输出预算与墙钟上限。null=不改，<=0=恢复默认。
@@ -4686,6 +4691,13 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// 更新链路缓存已在 saveUpdateProxy 里失效；不动 agent（与目标流量无关）。
+	}
+	if req.UpdateMirrors != nil {
+		if err := s.saveUpdateMirrors(*req.UpdateMirrors); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+		// 缓存已在 saveUpdateMirrors 里失效；不动 agent（与目标流量无关）。
 	}
 	if req.WebSearchEnabled != nil || req.WebSearchBackend != nil || req.BraveKey != nil || req.TavilyKey != nil || req.WebSearchProxy != nil {
 		// Fill unspecified fields from current state so a partial PUT doesn't reset them.

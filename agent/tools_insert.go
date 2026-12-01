@@ -856,6 +856,9 @@ func (t *ToolSet) AllDomainTools() []actool.CoreTool {
 	seen := map[string]bool{}
 	var out []actool.CoreTool
 	all := append(append(t.MainAgentTools(), t.PlannerTools()...), t.WorkerTools()...)
+	// 宿主环境修复三件（issue #104）：默认只绑 hostfix（见 toolcatalog seed），
+	// 但要在域注册表里可见——server 域注册表注入回调后它们才真正可用。
+	all = append(all, t.HostEnvTools()...)
 	for _, tool := range all {
 		if !seen[tool.Name()] {
 			seen[tool.Name()] = true

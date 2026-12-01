@@ -90,6 +90,9 @@ export function UpdateCard() {
   const [proxyCheck, setProxyCheck] = React.useState<UpdateProxyTestResult | null>(null);
   const [testingProxy, setTestingProxy] = React.useState(false);
   const [savingProxy, setSavingProxy] = React.useState(false);
+  // 更新镜像前缀候选：只加速 zip 下载；SHA256SUMS 恒走官方源（内容必须过官方校验）。
+  const [mirrorInput, setMirrorInput] = React.useState("");
+  const [savingMirrors, setSavingMirrors] = React.useState(false);
   const proxyLoaded = React.useRef(false);
   // 刷新后自动接回进行中的更新：attached 防重复，streamRef 保证只有一条 SSE。
   const attachedRef = React.useRef(false);
@@ -107,6 +110,7 @@ export function UpdateCard() {
         if (!proxyLoaded.current) {
           proxyLoaded.current = true;
           setProxyInput(r.update_proxy ?? "");
+          setMirrorInput(r.update_mirrors ?? "");
         }
         if (!quiet) {
           if (r.error) toast.error(`检查更新失败：${r.error}`);
@@ -356,6 +360,18 @@ export function UpdateCard() {
       .finally(() => setSavingProxy(false));
   };
 
+  const saveUpdateMirrors = () => {
+    setSavingMirrors(true);
+    api
+      .setSettings({ update_mirrors: mirrorInput.trim() })
+      .then(() => {
+        toast.success("镜像候选已保存。大文件将优先走探测健康的镜像，SHA256SUMS 仍走官方源校验。");
+        check(false);
+      })
+      .catch((e) => toast.error(`保存失败：${(e as Error).message}`))
+      .finally(() => setSavingMirrors(false));
+  };
+
   const phase = progress?.phase;
   const showProgress = busy || restarting;
   // 失败可能来自本次会话的 SSE（progress），也可能来自刷新后的 check（info.update）。
@@ -453,6 +469,48 @@ export function UpdateCard() {
           <p className="text-muted-foreground text-xs">
             只作用于版本检查、整包下载与 hostd 跟随升级；不改变任务的目标流量出口。
             也可用 <code>POJUN_UPDATE_PROXY</code> 环境变量提供。
+          </p>
+        </div>
+
+        {/* 更新镜像：只加速 zip 资产下载（弱网断点续传 + 多候选轮换）；校验清单恒走官方。 */}
+        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Label htmlFor="update-mirrors" className="text-sm">
+              下载镜像候选
+            </Label>
+            <span className="text-muted-foreground text-xs">
+              留空 = 内置候选自动探测；镜像内容仍须通过官方 SHA256 校验
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              id="update-mirrors"
+              autoComplete="off"
+              className="font-mono text-xs"
+              placeholder="https://gh-proxy.com,https://ghproxy.net（逗号分隔，可留空）"
+              value={mirrorInput}
+              disabled={!info || savingMirrors}
+              onChange={(e) => setMirrorInput(e.target.value)}
+            />
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={saveUpdateMirrors}
+              disabled={!info || savingMirrors}
+            >
+              保存
+            </Button>
+          </div>
+          {info && !!info.update_mirrors_effective?.length && (
+            <p className="text-muted-foreground text-xs">
+              生效候选 {info.update_mirrors_effective.length} 个（下载时逐个探测，健康的优先；全部失败自动回退官方源）。
+              断点续传与重试已内置：升级中断后重新点击「立即更新」会从已下载字节继续。
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">
+            公益镜像站存活期短，无法保证可用性；无论走哪个源，SHA256 校验不过都不会安装。
+            Docker 形态不走此链路（镜像升级由 compose 拉取）。
           </p>
         </div>
 
