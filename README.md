@@ -202,7 +202,7 @@ docker compose up -d
 
 **平台配置与质量运营**
 
-| 漏洞情报：NVD / KEV / GHSA / PoC 时间流与同步水位 | 技能库：24 个方法论技能（含小程序 / APK / 云 / AD / 中间件） |
+| 漏洞情报：NVD / KEV / GHSA / PoC 时间流与同步水位 | 技能库：32 个方法论技能（含小程序 / APK / 云 / AD / 中间件 / 黑灰产） |
 | :---: | :---: |
 | ![漏洞情报](screenshots/pojun-vulnintel.png) | ![技能库](screenshots/pojun-skills.png) |
 
@@ -226,15 +226,16 @@ docker compose up -d
 | 4 | 证据分级与确定性回归 | L1–L4 证据、四类流量绑定、可重放的 finding 回归 spec |
 | 5 | 原生执行面 | 原生 HTTP、会话复用、后台作业、任务级脚本、PoC 骨架 |
 | 6 | 上下文经济 | Index ≤3KB / Summary ≤12KB / Raw 按需；纪律字段永不折叠 |
-| 7 | 成本与模型治理 | 多通道轮询、熔断、角色路由、预算闸门、工具路由学习、可选工具裁剪 |
+| 7 | 成本与模型治理 | 多通道轮询、熔断、角色路由、预算闸门、额度/窗口可视、工具路由学习、可选工具裁剪 |
 | 8 | 范围与出口 | Program Profile 原生 HTTP 硬约束 + 任务级出口回执 + 不可信输出隔离 |
 | 9 | 漏洞情报运营 | NVD/KEV/GHSA/PoC 时间流、30 分钟高危快通道、资产指纹反查 |
-| 10 | 红队与后渗透 | 回连接收器、C2 三形态、六阶段方法论、92 项工具/协议库 |
+| 10 | 红队与后渗透 | 回连接收器、原生 C2（植入体注册审批）+ Payload Lab、六阶段方法论、92 项工具/协议库 |
 | 11 | 质量工程 | 20 个评测场景、A/B 对比、MCP 健康、OpenTelemetry、activity 回放 |
 | 12 | 交付 | Word / Markdown / 一漏洞一 docx；目标达成情况与证据链完整呈现 |
 | 13 | 微信小程序 | wxapkg 安全解包、质量门禁、接口/密钥/云环境审计、A/B 越权、云开发与开放能力 |
 | 14 | 多攻击面 | APK/移动端、源码/JS/API 契约、AI/LLM 应用、云/K8s、AD、中间件协议、无线/硬件、智能合约 |
 | 15 | 出口基础设施 | 代理池、Clash/mihomo 订阅、SSH 跳板、C2 三形态、出口回执与范围硬约束 |
+| 16 | 调度与韧性 | 峰谷价时段自动暂停/恢复、断网断电重启自动恢复、超时任务原地重启（上下文零丢失） |
 
 ---
 
@@ -1246,16 +1247,18 @@ HTTP-01 / TLS-ALPN-01，IP 证书 shortlived 自动续期）。
 
 ## 内置资产清单：技能 / MCP / 工具
 
-### 24 个内置技能（按意图场景自动路由）
+### 32 个内置技能（按意图场景自动路由）
 
 | 领域 | 技能 |
 |---|---|
-| 综合方法论 | `vuln-hunting`（未知面挖掘）/ `attack-surface-recon`（侦察）/ `pentest-output-standards`（报告规范）/ `pentest-verification`（证据与危害验证）/ `src-acceptance`（SRC 验收） |
+| 综合方法论 | `vuln-hunting`（未知面挖掘）/ `attack-surface-recon`（侦察）/ `threat-modeling`（威胁建模）/ `pentest-output-standards`（报告规范）/ `pentest-verification`（证据与危害验证）/ `src-acceptance`（SRC 验收） |
 | Web 与 API | `web-attack-methods` / `api-security-testing` / `api-recon` |
 | 代码与组件 | `source-code-hunting` / `component-vuln-intel` / `smart-contract-audit` |
-| 云与身份 | `cloud-attack-methods` / `active-directory-attack` / `ai-llm-app-attack` |
+| 云与身份 | `cloud-attack-methods` / `cloud-k8s-hunting`（K8s/容器）/ `active-directory-attack` / `ai-llm-app-attack` |
 | 移动与硬件 | `apk-reverse` / `binary-mobile-reversing` / `mini-program` / `wireless-hardware-attack` |
-| 红队与后渗透 | `redteam-ops`（六阶段方法论）/ `redteam-opsec` |
+| 黑灰产与业务 | `blackgray-hunting`（黑灰产/境外盘口，含 12 个 KB 知识包）/ `business-fraud-testing`（业务欺诈）/ `payment-security`（支付安全） |
+| 国产化组件 | `cn-oa-hunting`（国产 OA）/ `java-middleware-hunting`（Java 中间件） |
+| 红队与后渗透 | `redteam-ops`（六阶段方法论）/ `redteam-opsec` / `network-service-enumeration`（网络服务枚举） |
 | SRC 知识库 | `src-hunting`（48 篇测试知识 + 11 篇流程规则，按需加载） |
 | 工具桥接 | `playwright-cli` / `scopesentry` / `zero-day-research` |
 
@@ -1275,11 +1278,11 @@ HTTP-01 / TLS-ALPN-01，IP 证书 shortlived 自动续期）。
 Playbook 不只是「提示词模板」：每个目标结构里都写死了授权边界、最小验证纪律、
 证据要求和收尾条件；种子按批次 flag 写入，用户改过/删过不会被升级复活。
 
-### 10 个 MCP 预设（一键填充配置）
+### 13 个 MCP 预设（一键填充配置）
 
-FOFA 资产测绘（含 one-fox 通道）/ Playwright 浏览器 / Chrome DevTools / Burp Suite /
-Fetch 网页抓取 / Sequential Thinking / Memory 知识库 / Filesystem /
-HexStrike 工具桥（150+ 安全工具桥接）/ Context7 文档检索。
+FOFA 资产测绘（含 one-fox 通道）/ Quake（360 官方）/ Censys（官方）/ ZoomEye（知道创宇官方）/
+Playwright 浏览器 / Chrome DevTools / Burp Suite / Fetch 网页抓取 / Sequential Thinking /
+Memory 知识库 / Filesystem / HexStrike 工具桥（150+ 安全工具桥接）/ Context7 文档检索。
 
 ### 92 项宿主工具 / 协议库（体检 + 按需安装）
 
@@ -1325,7 +1328,7 @@ HexStrike 工具桥（150+ 安全工具桥接）/ Context7 文档检索。
 | 交付 | Markdown | 公文级 Word（封面/目录/复测/流量证据/修复路线图）+ 一漏洞一 docx |
 | 部署 | 多服务 / K8s 依赖 | Go 单体 + PostgreSQL + 内嵌前端；单机可跑 |
 
-### 截至 v0.4.123，只有破军把它们放进同一条闭环
+### 截至 v0.4.124，只有破军把它们放进同一条闭环
 
 这里说「只有」不是营销口号，而是指**组合能力**：单独看每一项都能找到相似实现，
 但同时满足「目标闸门 + 证据分级 + 确定性回归 + 上下文分层 + 范围硬约束 + 出口回执
