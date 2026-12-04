@@ -58,10 +58,11 @@ func (e *rpcError) Error() string { return fmt.Sprintf("mcp rpc error %d: %s", e
 // Client is a connection to one remote MCP server. New uses Streamable HTTP;
 // NewSSE uses the legacy GET /sse + POST /message transport.
 type Client struct {
-	server  string
-	url     string
-	headers map[string]string
-	http    *http.Client
+	server       string
+	url          string
+	headers      map[string]string
+	http         *http.Client
+	instructions string
 
 	mu        sync.Mutex
 	nextID    int
@@ -244,15 +245,26 @@ func (c *Client) initialize(ctx context.Context) error {
 	if version == "" {
 		version = protocolVersion
 	}
-	if _, err := c.call(ctx, "initialize", map[string]any{
+	raw, err := c.call(ctx, "initialize", map[string]any{
 		"protocolVersion": version,
 		"capabilities":    map[string]any{},
 		"clientInfo":      map[string]any{"name": "pojun", "version": "0.2"},
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
+	var reply struct {
+		Instructions string `json:"instructions"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return err
+	}
+	c.instructions = reply.Instructions
 	return c.notify(ctx, "notifications/initialized", map[string]any{})
 }
+
+// Instructions returns the server's optional initialization guidance unchanged.
+func (c *Client) Instructions() string { return c.instructions }
 
 // Tools lists the server's tools and adapts them to CoreTools.
 func (c *Client) Tools(ctx context.Context) ([]actool.CoreTool, error) {
@@ -288,6 +300,7 @@ func (c *Client) wrap(rt remoteTool) actool.CoreTool {
 	return actool.Build(actool.Spec{
 		Name:        full,
 		Description: rt.Description,
+		Prompt:      actool.MCPServerPrompt(c.server, c.instructions),
 		Schema:      schema,
 		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
 			return permission.AskUser("call MCP tool " + full + "?")

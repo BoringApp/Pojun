@@ -216,16 +216,20 @@ func buildToolSearchTool(tools []actool.CoreTool, deferred map[string]bool) acto
 			}
 			names := idx.search(a.Query, limit)
 			matches := make([]map[string]any, 0, len(names))
+			selected := make([]actool.CoreTool, 0, len(names))
 			for _, n := range names {
-				t := byName[n]
-				if t == nil {
-					continue
+				if t := byName[n]; t != nil {
+					selected = append(selected, t)
 				}
+			}
+			// Render guidance after ranking and limiting so each search response is self-contained.
+			for _, t := range actool.SchemasForTools(selected) {
+				n := t.Name
 				m := map[string]any{
-					"name": n, "description": t.Description(),
+					"name": n, "description": t.Description,
 					"deferred": deferred[n], "invoke_with": "ExecuteExtraTool",
 				}
-				if s := t.InputSchema(); len(s) > 0 {
+				if s := t.InputSchema; len(s) > 0 {
 					m["input_schema"] = s
 				}
 				matches = append(matches, m)
